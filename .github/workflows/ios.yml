@@ -1,0 +1,48 @@
+name: iOS Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unsigned device build
+        env:
+          MUSICBRAINZ_CONTACT: ${{ vars.MUSICBRAINZ_CONTACT || format('{0}/{1}', github.server_url, github.repository) }}
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project MusicQuiz.xcodeproj \
+            -scheme MusicQuiz \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/MusicQuizBuild" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            "MUSICBRAINZ_CONTACT=$MUSICBRAINZ_CONTACT" \
+            build
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/MusicQuizDist"
+          app="$RUNNER_TEMP/MusicQuizBuild/Build/Products/Release-iphoneos/MusicQuiz.app"
+          mkdir -p "$dist/Payload"
+          test -x "$app/MusicQuiz"
+          /usr/bin/ditto "$app" "$dist/Payload/MusicQuiz.app"
+          cd "$dist"
+          /usr/bin/ditto -c -k --keepParent Payload MusicQuiz-unsigned.ipa
+          /usr/bin/unzip -tq MusicQuiz-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicQuiz-iOS-unsigned
+          path: ${{ runner.temp }}/MusicQuizDist/MusicQuiz-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
